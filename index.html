@@ -156,6 +156,8 @@ html[data-g=f] .face .ic.pic{width:104px;height:104px;margin:-4px auto 0;backgro
 #app:has(.w2m) .cat{min-height:112px;font-size:14px}
 }
 .w2m{display:none}
+#dlg{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px}#dlg .bx{background:var(--card);color:var(--ink);border-radius:16px;padding:20px 18px 16px;max-width:340px;width:100%;box-shadow:0 10px 40px rgba(0,0,0,.5);text-align:center;font-size:17px;line-height:1.35}#dlg .bt{display:flex;gap:10px;margin-top:16px}#dlg button{flex:1;margin:0;padding:12px 8px;border-radius:12px;font-size:16px;font-weight:700;border:1.5px solid var(--ink);background:transparent;color:var(--ink)}#dlg button.y{background:var(--ink);color:var(--card)}
+#net{display:none;position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:99;max-width:92vw;padding:9px 16px;border-radius:12px;background:#2b2b2b;color:#fff;font-size:15px;line-height:1.3;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.25)}
 </style>
 </head>
 <body>
@@ -263,14 +265,14 @@ let CPK=-1;
 function cpOpen(i){CPK=CPK===i?-1:i;setupF(true)}
 function cpSet(i,ci){const n=C.names[i],o=C.names.find(x=>C.col[x]===ci);if(o&&o!==n)C.col[o]=C.col[n];C.col[n]=ci;CPK=-1;save();setupF(true)}
 async function drawWordF(){
- try{const r=await fetch(API+'/api/draw',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:TOK,game:'f'})});
+ try{const r=await fto(API+'/api/draw',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:TOK,game:'f'})});
   if(r.ok){const j=await r.json();if(j.w&&j.g==='f'){if(WN!==null)WN++;return{w:j.w}}}}catch(e){}
  return drawLocalF()}
 function drawLocalF(){let U=[];try{U=JSON.parse(localStorage.getItem('hs_used_f')||'[]')}catch(e){}
  let p=FW.filter(w=>!U.includes(w));if(!p.length){U=[];p=FW}
  const w=p[Math.random()*p.length|0];U.push(w);try{localStorage.setItem('hs_used_f',JSON.stringify(U))}catch(e){}return{w}}
 function setupF(keep){
- inGame=false;fixCols();
+ inGame=false;ppClear();wlOff();fixCols();
  const n=C.names.length,geh=C.mode==='geheim',lim=maxK(n),minN=geh?5:4;
  C.k=Math.min(Math.max(C.k,1),lim);
  if(C.maxAuto!==false)C.max=Math.max(2,Math.floor(n/3));
@@ -296,7 +298,7 @@ const pnpc=p=>GM==='f'?pnp(p)+` <i class="cn">· ${PC[p.col||0][0]}</i>`:esc(p.n
 let CPKM=false;
 function cpm(){CPKM=!CPKM;mp(true)}
 function cpmSet(ci){CPKM=false;mx('color',{c:ci})}
-const fSec=()=>`<section><b>Begriffe</b><p class="mut">Gilt für alle Räume. Kein Begriff kommt doppelt, bis alle gespielt wurden.</p><button onclick="if(confirm('Begriffe zurücksetzen? Danach können sich Begriffe wieder wiederholen.'))mx('resetwords')">Zurücksetzen</button></section>`;
+const fSec=()=>`<section><b>Begriffe</b><p class="mut">Gilt für alle Räume. Kein Begriff kommt doppelt, bis alle gespielt wurden.</p><button onclick="ask('Begriffe zurücksetzen? Danach können sich Begriffe wieder wiederholen.','Zurücksetzen',()=>mx('resetwords'))">Zurücksetzen</button></section>`;
 const plList=(m,H)=>{const P=m.players;
  if(GM!=='f')return `<div>${m.players.map(p=>`<span class="chip">${p.on?'●':'○'} ${esc(p.name)}${p.id===m.host?' ★':''}${H&&p.id!==m.host?` <b onclick="kick('${p.id}')">✕</b>`:''}</span>`).join('')}</div>`;
  return P.map(p=>{const me=p.id===m.me,col=PC[p.col||0];return `<div class="pr">${me?`<button class="sq" aria-label="Farbe ändern" style="background-image:var(--b${p.col||0})" onclick="cpm()"></button>`:`<span class="pd" style="background-image:var(--b${p.col||0});width:40px;height:40px;margin:0;flex:none"></span>`}<span class="pnm">${p.on?'':'○ '}${esc(p.name)}${p.id===m.host?' ★':''} <i class="cn">${col[0]}${me?' · du':''}</i></span>${H&&p.id!==m.host?`<button aria-label="Entfernen" onclick="kick('${p.id}')">✕</button>`:''}</div>${me&&CPKM?`<div class="pk">${PC.map((q,ci)=>{const o=P.find(z=>z.col===ci);return `<button class="${p.col===ci?'sel':''}" style="background-image:var(--b${ci})" aria-label="${q[0]}" onclick="cpmSet(${ci})">${o&&o.id!==p.id?esc([...o.name][0]):''}</button>`}).join('')}</div>`:''}`}).join('')};
@@ -338,9 +340,9 @@ function openRules(){SAVED=$('app').innerHTML;SY=scrollY;rules('ppBack')}
 function ppBack(){$('app').innerHTML=SAVED;scrollTo(0,SY)}
 function tick(){if(!TEND)return;const e=$('tm');if(!e)return;const r=Math.round((TEND-(Date.now()+OFF))/1000);e.textContent=r>0?'Noch '+Math.floor(r/60)+':'+String(r%60).padStart(2,'0'):'Die Zeit ist um.'}
 setInterval(tick,500);
-function quit(){if(confirm('Spiel abbrechen und zurück zum Start?'))setup()}
+function quit(){ask('Spiel abbrechen und zurück zum Start?','Ja, abbrechen',()=>setup())}
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
-const VERSION='6.13.0';
+const VERSION='6.14.1';
 const maxK=n=>Math.max(1,Math.floor((n-1)/2));
 const seg=(o,cur,key)=>`<div class="row seg">${o.map(([v,l])=>`<button class="${v===cur?'on':''}" onclick="set('${key}','${v}')">${l}</button>`).join('')}</div>`;
 const stp=(l,v,dn,up)=>`<div class="row" style="margin-top:10px"><span>${l}</span><div class="row" style="flex:none;width:156px"><button class="step" onclick="${dn}">−</button><b class="c">${v}</b><button class="step" onclick="${up}">+</button></div></div>`;
@@ -351,7 +353,7 @@ function chg(k,d){C[k]+=d;if(k==='max')C.maxAuto=false;C.rounds=Math.min(20,Math
 function add(){const v=$('nm').value.trim();if(v&&!C.names.includes(v)&&C.names.length<(GM==='f'?12:20)){C.names.push(v);save()}setup();const e=$('nm');if(e)e.focus()}
 function rm(i){C.names.splice(i,1);save();setup()}
 function setup(keep){if(GM==='f')return setupF(keep);
- inGame=false;
+ inGame=false;ppClear();wlOff();
  const n=C.names.length,geh=C.mode==='geheim',lim=maxK(n),minN=geh?5:4;
  C.k=Math.min(Math.max(C.k,1),lim);
  if(C.maxAuto!==false)C.max=Math.max(2,Math.floor(n/3));
@@ -378,9 +380,10 @@ let WN=null;
 function usedN(){return WN===null?'…':WN}
 let SRVF=false;
 function loadWN(){if(GM==='f'){let n=0;try{n=JSON.parse(localStorage.getItem('hs_used_f')||'[]').length}catch(e){}WN=n;const e=$('wn');if(e)e.textContent=WN}if(!TOK)return;fetch(API+'/api/wordstat?token='+TOK+(GM==='f'?'&game=f':'')).then(r=>r.ok?r.json():null).then(j=>{if(j&&(GM!=='f'||j.g==='f')){if(j.g==='f')SRVF=true;WN=j.n;const e=$('wn');if(e)e.textContent=WN}}).catch(()=>{})}
-function resetUsed(){if(GM==='f'){if(!confirm('Begriffe zurücksetzen? Danach können sich Begriffe wieder wiederholen.'))return;try{localStorage.removeItem('hs_used_f')}catch(e){}WN=0;if(!SRVF)return setupF(true);fetch(API+'/api/wordreset',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:TOK,game:'f'})}).finally(()=>{loadWN();setupF(true)});return}
- if(confirm('Wortgedächtnis zurücksetzen? Das gilt für Pass-and-Play und Multiplayer. Danach können sich Wörter wieder wiederholen.')){try{localStorage.removeItem('hs_used')}catch(e){}
- fetch(API+'/api/wordreset',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:TOK})}).then(r=>{if(r.ok){WN=0}else alert('Der Server ist nicht erreichbar.')}).catch(()=>alert('Der Server ist nicht erreichbar.')).finally(()=>setup(true))}}
+function resetUsed(){ask(GM==='f'?'Begriffe zurücksetzen? Danach können sich Begriffe wieder wiederholen.':'Wortgedächtnis zurücksetzen? Das gilt für Pass-and-Play und Multiplayer. Danach können sich Wörter wieder wiederholen.','Zurücksetzen',resetUsed2)}
+function resetUsed2(){if(GM==='f'){try{localStorage.removeItem('hs_used_f')}catch(e){}WN=0;if(!SRVF)return setupF(true);fetch(API+'/api/wordreset',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:TOK,game:'f'})}).finally(()=>{loadWN();setupF(true)});return}
+ {try{localStorage.removeItem('hs_used')}catch(e){}
+ fetch(API+'/api/wordreset',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:TOK})}).then(r=>{if(r.ok){WN=0}else say('Der Server ist nicht erreichbar.')}).catch(()=>say('Der Server ist nicht erreichbar.')).finally(()=>setup(true))}}
 function catTog(id){const i=C.cats.indexOf(id);if(i>=0)C.cats.splice(i,1);else C.cats.push(id);save();setup(true)}
 function catAll(a){C.cats=a?CATS.map(c=>c.id):[];save();setup(true)}
 
@@ -446,8 +449,23 @@ function rules(b){inRules=(b==='mpBack');
 }
 
 /* Runde */
+const fto=(url,opt,ms)=>{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms||3500);return fetch(url,Object.assign({},opt,{signal:ac.signal})).finally(()=>clearTimeout(t))};
+let WL=null;
+async function wlOn(){try{if(navigator.wakeLock&&!WL&&document.visibilityState==='visible'){const l=await navigator.wakeLock.request('screen');WL=l;l.addEventListener('release',()=>{if(WL===l)WL=null})}}catch(e){WL=null}}
+function wlOff(){try{WL&&WL.release()}catch(e){}WL=null}
+let NETT=null,BAN=false;
+function toast(msg,ms,fn){let e=document.getElementById('net');if(!e){e=document.createElement('div');e.id='net';document.body.appendChild(e)}e.textContent=msg;e.onclick=fn||null;e.style.display='block';clearTimeout(NETT);BAN=!ms;if(ms)NETT=setTimeout(()=>{e.style.display='none'},ms)}
+function say(m,ms){toast(m,ms||4500)}
+function ask(msg,yes,fn){const o=document.getElementById('dlg');if(o)o.remove();const d=document.createElement('div');d.id='dlg';d.setAttribute('role','dialog');const b=document.createElement('div');b.className='bx';const p=document.createElement('div');p.textContent=msg;const r=document.createElement('div');r.className='bt';const c=document.createElement('button');c.textContent='Abbrechen';const y=document.createElement('button');y.className='y';y.textContent=yes||'OK';const close=()=>{d.remove();document.removeEventListener('keydown',kd)};const kd=e=>{if(e.key==='Escape')close()};c.onclick=close;y.onclick=()=>{close();fn()};d.onclick=e=>{if(e.target===d)close()};document.addEventListener('keydown',kd);r.append(c,y);b.append(p,r);d.append(b);document.body.append(d);y.focus()}
+function toastOff(){const e=document.getElementById('net');if(e)e.style.display='none';clearTimeout(NETT);BAN=false}
+/* Pass-and-Play: Spielstand sichern und fortsetzen */
+function ppSave(f,...a){try{localStorage.setItem('hs_pp',JSON.stringify({f,a,g:GM,G,SC,RN,C,t:Date.now()}))}catch(e){}}
+function ppClear(){try{localStorage.removeItem('hs_pp')}catch(e){}}
+function ppGet(){try{const d=JSON.parse(localStorage.getItem('hs_pp')||'null');return d&&d.G&&Date.now()-d.t<432e5?d:null}catch(e){return null}}
+function ppOffer(){const d=ppGet();return d?`<button class="p" style="margin-top:24px" onclick="ppResume()">Laufendes Spiel fortsetzen</button><p class="mut c" style="margin:6px 0 0;font-size:14px">Pass-and-Play, Runde ${d.RN||1}</p>`:''}
+function ppResume(){const d=ppGet();if(!d)return home();setGame(d.g);Object.assign(C,d.C||{});G=d.G;SC=d.SC||{};RN=d.RN||1;inGame=true;wlOn();const f=({hand,talk,result1,guess,result2})[d.f];f?f(...(d.a||[])):home()}
 async function drawWord(){if(GM==='f')return drawWordF();
- try{const r=await fetch(API+'/api/draw',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:TOK,cats:C.cats,lv:C.lv})});
+ try{const r=await fto(API+'/api/draw',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:TOK,cats:C.cats,lv:C.lv})});
   if(r.ok){const j=await r.json();if(j.w){if(WN!==null)WN++;return{w:j.w,c:j.c||(CATS.find(c=>c.w.some(l=>l.includes(j.w)))||{}).id}}}}catch(e){}
  return drawLocal()}
 function drawLocal(){
@@ -459,15 +477,17 @@ function drawLocal(){
  try{localStorage.setItem('hs_used',JSON.stringify(U))}catch(e){}
  return r}
 function start(){SC={};C.names.forEach(x=>SC[x]=0);RN=1;newRound()}
+let NRB=false;
 async function newRound(){
- inGame=true;
+ if(NRB)return;NRB=true;setTimeout(()=>NRB=false,8000);
+ inGame=true;wlOn();
  const P=C.names,k=C.mode==='geheim'?1+(Math.random()*C.max|0):C.k;
  const r=await drawWord();
  G={k,imp:shuffle(P).slice(0,k),word:r.w,cat:r.c,votes:{},guess:{},start:P[Math.random()*P.length|0]};
- hand(0,'role');
+ NRB=false;hand(0,'role');
 }
 function hand(i,ph){
- const P=C.names;
+ const P=C.names;ppSave('hand',i,ph);
  if(i>=P.length){ph==='role'?talk():result1();return}
  show(`<p class="c mut" style="margin-top:56px">Gib das Handy an</p><div class="big">${pn(P[i])}</div>${GM==='f'?`<p class="c mut">Stiftfarbe: <b>${colOf(P[i])[0]}</b></p>`:''}
  <button class="p" onclick="${ph==='role'?'showRole':'vote'}(${i})">${ph==='role'?'Ich bin '+pn(P[i])+', Karte ansehen':'Tipp abgeben'}</button>`);
@@ -479,7 +499,7 @@ function showRole(i){
  $('app').insertAdjacentHTML('beforeend',`<p class="mut c" style="font-size:14px">Achte darauf, dass niemand mitliest. Nach dem Verdecken geht es automatisch weiter.</p>`);
 }
 function talk(){
- TEND=C.timer?Date.now()+C.timer*60000:0;OFF=0;
+ ppSave('talk');TEND=C.timer?Date.now()+C.timer*60000:0;OFF=0;
  const P=C.names,s=P.indexOf(G.start),o=P.map((_,j)=>P[(s+j)%P.length]);
  show(`${C.type==='turnier'?`<p class="mut">Runde ${RN} von ${C.rounds}</p>`:''}${HD('Hinweisrunde','Nenne ein Hinweiswort, ohne dich zu verraten.')}${C.timer?'<p id="tm" class="c mut"></p>':''}
  <section><b>Reihenfolge</b><ol class="ord">${o.map((x,j)=>`<li>${pnc(x)}${j?'':' <i>beginnt</i>'}</li>`).join('')}</ol></section>${catDet(C.cats)}${GM==='f'?'<p>Zwei Durchgänge: Zuerst zeichnet jeder eine Linie, danach in derselben Reihenfolge eine zweite.</p>':''}
@@ -498,6 +518,7 @@ function tg(i,j){const x=C.names[j],a=SEL.indexOf(x);if(a>=0)SEL.splice(a,1);els
 
 /* Auswertung */
 function result1(){
+ ppSave('result1');
  const P=C.names,I=G.imp,V=P.filter(x=>!I.includes(x)),th=Math.ceil(V.length/2);
  G.cnt={};P.forEach(x=>G.cnt[x]=V.filter(v=>G.votes[v].includes(x)).length);
  G.ent={};I.forEach(h=>G.ent[h]=G.cnt[h]>=th);
@@ -511,11 +532,13 @@ function result1(){
 function guess(j){
  const h=G.imp[j];
  if(!h){result2();return}
+ ppSave('guess',j);
  show(`${HD('Das Wort',pn(h)+' rät')}<p>${pn(h)} nennt laut einen Begriff, nur ein Versuch. Alle anderen kennen das Wort und entscheiden:</p>
  <button class="p" onclick="ans(${j},true)">✓ Richtig</button><button onclick="ans(${j},false)">✕ Falsch</button>`);
 }
 function ans(j,v){G.guess[G.imp[j]]=v;guess(j+1)}
 function result2(){
+ ppSave('result2');
  const P=C.names,I=G.imp,V=P.filter(x=>!I.includes(x)),geh=C.mode==='geheim',turn=C.type==='turnier';
  const won={};I.forEach(h=>won[h]=!G.ent[h]||G.guess[h]);
  const allLost=I.every(h=>!won[h]),d={};P.forEach(x=>d[x]=0);
@@ -541,63 +564,99 @@ const catMx=id=>mx('cfg',{k:'cat',v:id}),lvMx=v=>mx('cfg',{k:'lv',v});
 function catSec(c,H){
  return `<section><b>Kategorien (${c.cats.length} von ${CATS.length})</b>${H?`<div class="row seg" style="margin-top:8px"><button onclick="mx('cfg',{k:'catall',v:1})">Alle</button><button onclick="mx('cfg',{k:'catall',v:0})">Keine</button></div>`:''}${catGrid(CATS,c.cats,H?'catMx':'')}</section>`
  +(H?`<section><b>Schwierigkeit</b>${lvBtns(c.lv,'lvMx')}<p class="mut">Mehrere wählbar.</p></section><section><b>Hochstapler sieht</b>${cseg(Object.entries(HN),c.hint,'hint')}</section>
- <section><b>Wortgedächtnis</b><p class="mut">Gilt für alle Räume. Kein Wort kommt doppelt, bis alle der Auswahl gespielt wurden.</p><button onclick="if(confirm('Wortgedächtnis zurücksetzen? Danach können sich Wörter wieder wiederholen.'))mx('resetwords')">Zurücksetzen</button></section>`
+ <section><b>Wortgedächtnis</b><p class="mut">Gilt für alle Räume. Kein Wort kommt doppelt, bis alle der Auswahl gespielt wurden.</p><button onclick="ask('Wortgedächtnis zurücksetzen? Danach können sich Wörter wieder wiederholen.','Zurücksetzen',()=>mx('resetwords'))">Zurücksetzen</button></section>`
   :`<section><p class="mut">Schwierigkeit: ${(c.lv||LV).map(v=>LVN[v]).join(', ')} · Hochstapler sieht: ${HN[c.hint]||'Kategorie'}</p></section>`)}
 const API='https://hochstapler.spam-lama.workers.dev';
 const TEST=new URLSearchParams(location.search).has('test'),store=TEST?sessionStorage:localStorage;
 let TOK=null;try{TOK=localStorage.getItem('hs_tok')}catch(e){}
 let REVL=false,REVSEEN=false,lastRound=-1,ws=null,M=null,mpOn=false,myCode='',lastPh='',inRules=false;
+const PROTO=2;
+let myName='',retry=0,lastMsg=0,everGot=false,rcT=null,wkT=null,PEND=[],SEQ=0,resuming=false,prevHost=null,wsT0=0,lastSetT=0;
 const jpost=(path,b)=>fetch(API+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
-const mx=(t,x)=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({t,...x}));if(t==='cfg')setTimeout(saveCfg,700)};
+const CRIT=['seen','vote','next','ans','skip','restart','end','takehost'],QUEUE=['seen','vote','next','ans'];
+const mx=(t,x)=>{const o=Object.assign({t},x);if(CRIT.includes(t)&&M){o.ph=M.ph;o.rd=M.round;if(M.ph==='guess')o.gi=M.gi}
+ if(ws&&ws.readyState===1){try{ws.send(JSON.stringify(o));if(QUEUE.includes(t)){const n=++SEQ;PEND=PEND.filter(p=>p.o.t!==t);PEND.push({o,n});ws.send(JSON.stringify({t:'ping',n}));const t0=Date.now();setTimeout(()=>{if(mpOn&&PEND.some(p=>p.n===n)&&lastMsg<t0+1)reopen()},4500)}}catch(e){reopen()}}
+ else if(QUEUE.includes(t)){PEND=PEND.filter(p=>p.o.t!==t);PEND.push({o,n:0});toast('Keine Verbindung. Deine Eingabe wird gesendet, sobald du wieder verbunden bist.');wake()}
+ else toast('Keine Verbindung. Bitte warte einen Moment.',2500);
+ if(t==='cfg')setTimeout(saveCfg,700)};
 let NEWROOM='';
 function saveCfg(){try{if(M&&M.ph==='lobby'&&M.me===M.host){const c=M.cfg;localStorage.setItem(GM==='f'?'hs_mpcfg_f':'hs_mpcfg',JSON.stringify({type:c.type,mode:c.mode,rounds:c.rounds,k:c.k,max:c.max,maxSet:!!c.maxSet,timer:c.timer||0,hint:c.hint,cats:c.cats,lv:c.lv}))}}catch(e){}}
 function gate(msg){inGame=false;show(`${LOGOBIG}<h1 class="t">Hochstapler</h1><p class="sub">Nur für geladene Gäste.</p><input id="pw" type="password" autocomplete="current-password" placeholder="Passwort" onkeydown="if(event.key==='Enter')login()"><button class="p" style="margin-top:12px" onclick="login()">Weiter</button>${msg?`<p class="r">${msg}</p>`:''}`)}
 async function login(){const r=await jpost('/api/login',{pw:$('pw').value}).catch(()=>null);if(!r)return gate('Keine Verbindung zum Server.');if(!r.ok)return gate('Passwort falsch.');TOK=(await r.json()).token;try{localStorage.setItem('hs_tok',TOK)}catch(e){}home()}
-function boot(){const q=new URLSearchParams(location.search).get('raum');
- if(q){const tn=new URLSearchParams(location.search).get('name'),qc=q.toUpperCase().replace(/[^A-Z]/g,'');if(TEST&&tn)return connect(qc,tn);return fetch(API+'/api/room?code='+qc).then(r=>r.ok?r.json():null).then(j=>{if(j)setGame(j.g)}).catch(()=>{}).finally(()=>nameScreen(q))}
+const LAST=()=>{try{const d=JSON.parse(store.getItem('hs_last')||'null');return d&&d.code&&Date.now()-d.t<432e5?d:null}catch(e){return null}};
+const lastSet=()=>{try{store.setItem('hs_last',JSON.stringify({code:myCode,name:myName,g:GM,t:Date.now()}));lastSetT=Date.now()}catch(e){}};
+const lastClr=()=>{try{store.removeItem('hs_last')}catch(e){}};
+function resume(L){setGame(L.g);resuming=true;show(`${LOGOM()}<div class="code">${L.code}</div><p class="sub" style="margin:6px 0 14px">Verbinde mit dem Raum …</p><button onclick="home()">Abbrechen</button>`);connect(L.code,L.name)}
+function boot(){const q=new URLSearchParams(location.search).get('raum'),L=LAST();
+ if(q){const tn=new URLSearchParams(location.search).get('name'),qc=q.toUpperCase().replace(/[^A-Z]/g,'');if(TEST&&tn)return connect(qc,tn);if(L&&L.code===qc)return resume(L);return fto(API+'/api/room?code='+qc,{},4000).then(r=>r.ok?r.json():null).then(j=>{if(j)setGame(j.g)}).catch(()=>{}).finally(()=>nameScreen(q))}
+ if(L)return resume(L);
  if(!TOK)return gate();
- fetch(API+'/api/check?token='+TOK).then(r=>r.ok?home():gate()).catch(()=>home())}
-function home(){inGame=false;mpOn=false;if(ws){try{ws.close()}catch(e){}}
+ fto(API+'/api/check?token='+TOK,{},3500).then(r=>{if(mpOn||inGame)return;r.ok?home():gate()}).catch(()=>{if(!mpOn&&!inGame)home()})}
+function home(){inGame=false;mpOn=false;resuming=false;lastClr();clearTimeout(rcT);clearTimeout(wkT);PEND=[];toastOff();wlOff();if(ws){const w=ws;ws=null;w.onclose=null;w.onmessage=null;try{w.close()}catch(e){}}
   if(GM==='f')return homeF();
  show(`${LOGOBIG}<h1 class="t">Hochstapler</h1><p class="sub">Nenne ein Wort, ohne dich zu verraten.</p>
- <button class="p" style="margin-top:24px" onclick="create()">Raum erstellen</button>
+ ${ppOffer()}<button class="p" style="margin-top:24px" onclick="create()">Raum erstellen</button>
  <section><b>Raum beitreten</b><div class="row" style="margin-top:8px"><input id="rc" placeholder="Raumcode" maxlength="4" style="text-transform:uppercase"><button style="flex:none;width:110px;margin:0" onclick="nameScreen($('rc').value)">Weiter</button></div></section>
  <section><button onclick="setup()">Ein Handy (Pass-and-Play)</button><button onclick="rules('home')">Regeln</button></section>
   <button class="sw" onclick="switchGame('f')">🖍️ Zu Kunstfälscher wechseln</button>
  <p class="c mut" style="margin-top:18px;font-size:14px">Version ${VERSION}</p>`)}
 function homeF(){
   show(`${LOGOF}<h1 class="t">Kunstfälscher</h1><p class="sub">Zeichne mit, ohne den Begriff zu kennen.</p>
-  <button class="p" style="margin-top:24px" onclick="create()">Raum erstellen</button>
+  ${ppOffer()}<button class="p" style="margin-top:24px" onclick="create()">Raum erstellen</button>
   <section><b>Raum beitreten</b><div class="row" style="margin-top:8px"><input id="rc" placeholder="Raumcode" maxlength="4" style="text-transform:uppercase"><button style="flex:none;width:110px;margin:0" onclick="nameScreen($('rc').value)">Weiter</button></div></section>
   <section><button onclick="setup()">Ein Handy (Pass-and-Play)</button><button onclick="rules('home')">Regeln</button></section>
   <button class="sw" onclick="switchGame('h')">🎭 <span data-n>Zu Hochstapler wechseln</span></button>
   <p class="c mut" style="margin-top:18px;font-size:14px">Version ${VERSION}</p>`)}
 async function create(){const r=await jpost('/api/create',{token:TOK,game:GM}).catch(()=>null);
- if(!r)return alert('Der Server ist nicht erreichbar.');if(r.status===401)return gate('Bitte neu anmelden.');if(!r.ok)return alert('Der Raum konnte nicht erstellt werden.');
- const j=await r.json();if(GM==='f'&&j.g!=='f')return alert('Der Server muss für Kunstfälscher zuerst aktualisiert werden: worker.js neu auf Cloudflare hochladen.');const cd=j.code;NEWROOM=cd;nameScreen(cd)}
-function nameScreen(code){code=(code||'').trim().toUpperCase().replace(/[^A-Z]/g,'');if(code.length!==4)return alert('Der Raumcode hat 4 Buchstaben.');
+ if(!r)return say('Der Server ist nicht erreichbar.');if(r.status===401)return gate('Bitte neu anmelden.');if(!r.ok)return say('Der Raum konnte nicht erstellt werden.');
+ const j=await r.json();if(GM==='f'&&j.g!=='f')return say('Der Server muss für Kunstfälscher zuerst aktualisiert werden: worker.js neu auf Cloudflare hochladen.');const cd=j.code;NEWROOM=cd;nameScreen(cd)}
+function nameScreen(code){code=(code||'').trim().toUpperCase().replace(/[^A-Z]/g,'');if(code.length!==4)return say('Der Raumcode hat 4 Buchstaben.');
  let n='';try{n=store.getItem('hs_name')||''}catch(e){}
  show(`<button class="x" aria-label="Zurück" onclick="home()">←</button>${LOGOM()}<div class="code">${code}</div><p class="sub" style="margin:6px 0 14px">Wie heißt du?</p><input id="nm2" maxlength="14" value="${esc(n)}" placeholder="Name" onkeydown="if(event.key==='Enter')join('${code}')"><button class="p" style="margin-top:12px" onclick="join('${code}')">Beitreten</button>`)}
 function join(code){const n=$('nm2').value.trim();if(!n)return;try{store.setItem('hs_name',n)}catch(e){}connect(code,n)}
-function connect(code,name){myCode=code;mpOn=true;inGame=false;
- let pid=null;try{pid=store.getItem('hs_pid_'+code)}catch(e){}
- let got=false;const w=ws=new WebSocket(API.replace(/^http/,'ws')+'/ws?raum='+code);
- w.onopen=()=>w.send(JSON.stringify({t:'join',name,pid}));
- w.onmessage=e=>{got=true;const m=JSON.parse(e.data);
-  if(m.t==='me'){try{store.setItem('hs_pid_'+code,m.pid)}catch(x){}}
-  else if(m.t==='note'){alert(m.e)}
-  else if(m.t==='err'){mpOn=false;try{w.close()}catch(x){}alert(m.e);home()}
-  else{if(NEWROOM===code&&m.ph==='lobby'&&m.me===m.host){NEWROOM='';try{const sc=JSON.parse(localStorage.getItem(GM==='f'?'hs_mpcfg_f':'hs_mpcfg')||'null');if(sc)mx('setcfg',{cfg:sc})}catch(x){}}
+function connect(code,name){myCode=code;myName=name;mpOn=true;inGame=false;retry=0;everGot=false;prevHost=null;PEND=[];wlOn();wsOpen()}
+function wsOpen(){clearTimeout(rcT);
+ let pid=null;try{pid=store.getItem('hs_pid_'+myCode)}catch(e){}
+ let got=false;wsT0=Date.now();const w=ws=new WebSocket(API.replace(/^http/,'ws')+'/ws?raum='+myCode);
+ const ct=setTimeout(()=>{if(!got&&ws===w){w.onclose=null;w.onmessage=null;try{w.close()}catch(e){}wsClosed(w)}},9000);
+ w.onopen=()=>w.send(JSON.stringify({t:'join',name:myName,pid,proto:PROTO}));
+ w.onmessage=e=>{got=true;everGot=true;lastMsg=Date.now();retry=0;const m=JSON.parse(e.data);
+  if(BAN)toastOff();
+  if(m.t==='pong'){if(m.j===false){reopen();return}PEND=PEND.filter(p=>p.n>m.n);return}
+  if(m.t==='me'){try{store.setItem('hs_pid_'+myCode,m.pid)}catch(x){}lastSet();resuming=false}
+  else if(m.t==='note'){toast(m.e,4500)}
+  else if(m.t==='err'){mpOn=false;clearTimeout(ct);try{w.close()}catch(x){}lastClr();resuming=false;home();say(m.e,6000)}
+  else{if(NEWROOM===myCode&&m.ph==='lobby'&&m.me===m.host){NEWROOM='';try{const sc=JSON.parse(localStorage.getItem(GM==='f'?'hs_mpcfg_f':'hs_mpcfg')||'null');if(sc)mx('setcfg',{cfg:sc})}catch(x){}}
+   if(PEND.length&&w.readyState===1){const q=PEND;PEND=[];q.forEach(p=>{try{w.send(JSON.stringify(p.o))}catch(x){}})}
+   if(Date.now()-lastSetT>6e4)lastSet();
+   if(m.proto&&m.proto>PROTO)toast('Neue Version verfügbar. Tippe hier zum Neuladen.',0,reloadNow);
+   if(prevHost&&m.host!==prevHost){const hp=m.players.find(p=>p.id===m.host);toast(m.host===m.me?'Du bist jetzt Host.':(hp?hp.name:'Jemand')+' ist jetzt Host.',4000)}prevHost=m.host;
    M=m;setGame(m.cfg&&m.cfg.game);OFF=(m.now||Date.now())-Date.now();if(!inRules)mp()}};
- w.onclose=()=>{if(!mpOn||ws!==w)return;if(!got){mpOn=false;alert('Der Raum wurde nicht gefunden oder der Server ist nicht erreichbar.');home()}else setTimeout(()=>mpOn&&connect(code,name),1500)}}
+ w.onclose=()=>{clearTimeout(ct);wsClosed(w)}}
+function wsClosed(w){if(!mpOn||ws!==w)return;
+ fto(API+'/api/room?code='+myCode,{},4000).then(r=>{if(r.status===404||r.status===400)return giveUp(everGot?'Der Raum existiert nicht mehr.':'Der Raum wurde nicht gefunden.');again()}).catch(again)}
+function again(){if(!mpOn)return;const d=[800,1500,3000,5000,8000][Math.min(retry++,4)];if(retry>1||everGot)toast('Keine Verbindung. Ich versuche es erneut …');rcT=setTimeout(()=>mpOn&&wsOpen(),d)}
+function giveUp(msg){const r=resuming;mpOn=false;lastClr();toastOff();if(r){home();toast(msg,4000)}else{home();say(msg,6000)}}
+function reopen(){if(!mpOn)return;const w=ws;if(w){w.onclose=null;w.onmessage=null;try{w.close()}catch(e){}}ws=null;clearTimeout(rcT);retry=0;wsOpen()}
+function wake(){if(!mpOn)return;wlOn();if(ws&&ws.readyState===0&&Date.now()-wsT0<6000)return;if(!ws||ws.readyState!==1){reopen();return}
+ const t0=Date.now();try{ws.send(JSON.stringify({t:'ping',n:++SEQ}))}catch(e){reopen();return}clearTimeout(wkT);wkT=setTimeout(()=>{if(lastMsg<t0)reopen()},3000)}
+function reloadNow(){location.href=location.pathname+'?raum='+myCode+'&v='+Date.now()}
+function cover(){const f=$('fl');if(!f||!f.classList.contains('on'))return;
+ if(mpOn){REVL=false;f.classList.remove('on')}
+ else{const mm=/ppFlip\((\d+)\)/.exec(f.getAttribute('onclick')||'');if(mm)ppFlip(+mm[1])}}
+setInterval(()=>{if(!mpOn||!ws||ws.readyState!==1)return;if(Date.now()-lastMsg>45000){reopen();return}try{ws.send(JSON.stringify({t:'ping',n:++SEQ}))}catch(e){reopen()}},20000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)cover();else{wake();if(inGame)wlOn()}});
+addEventListener('pageshow',e=>{if(e.persisted){wake();if(inGame)wlOn()}});
+addEventListener('online',()=>{if(mpOn)reopen()});
+addEventListener('offline',()=>{if(mpOn)toast('Kein Netz.')});
 function leave(){
- if(M&&M.me===M.host&&M.ph!=='lobby'){if(confirm('Spiel für alle beenden und zurück zur Lobby?'))mx('end')}
- else if(confirm('Willst du den Raum wirklich verlassen? Mit dem Raumcode kommst du wieder hinein.'))home()}
+ if(M&&M.me===M.host&&M.ph!=='lobby')ask('Spiel für alle beenden und zurück zur Lobby?','Ja, beenden',()=>mx('end'));
+ else ask('Willst du den Raum wirklich verlassen? Mit dem Raumcode kommst du wieder hinein.','Verlassen',()=>home())}
 const qrImg=u=>{try{if(typeof qrcode!=='function')return '';const q=qrcode(0,'M');q.addData(u);q.make();return `<div class="c" style="margin:8px 0"><img alt="QR-Code zum Beitreten" src="${q.createDataURL(5,2)}" style="width:190px;height:190px;image-rendering:pixelated;border-radius:8px"></div>`}catch(e){return ''}};
-function kick(id){const p=M.players.find(x=>x.id===id);if(p&&confirm(p.name+' aus dem Raum entfernen?'))mx('kick',{id})}
+function kick(id){const p=M.players.find(x=>x.id===id);if(p)ask(p.name+' aus dem Raum entfernen?','Entfernen',()=>mx('kick',{id}))}
 function share(){const u=location.origin+location.pathname+'?raum='+myCode;
  if(navigator.share)navigator.share({title:GM==='f'?'Kunstfälscher':'Hochstapler',text:'Komm in meinen Raum '+myCode,url:u}).catch(()=>{});
- else if(navigator.clipboard)navigator.clipboard.writeText(u).then(()=>alert('Link kopiert'))}
+ else if(navigator.clipboard)navigator.clipboard.writeText(u).then(()=>say('✓ Link kopiert',2500))}
 function tg2(id){const a=SEL.indexOf(id);if(a>=0)SEL.splice(a,1);else if(M.cfg.mode==='geheim'||SEL.length<M.k)SEL.push(id);else if(M.k===1)SEL=[id];mp(true)}
 const cseg=(o,cur,k)=>`<div class="row seg">${o.map(([v,l])=>`<button class="${v===cur?'on':''}" onclick="mx('cfg',{k:'${k}',v:'${v}'})">${l}</button>`).join('')}</div>`;
 const cstp=(l,v,k)=>stp(l,v,`mx('cfg',{k:'${k}',d:-1})`,`mx('cfg',{k:'${k}',d:1})`);
@@ -606,8 +665,13 @@ function mp(keep){
  const nm=id=>pnp(P.find(p=>p.id===id)||{name:'?'}),nmc=id=>pnpc(P.find(p=>p.id===id)||{name:'?'});if(m.ph!=='lobby')CPKM=false;const myc=(P.find(p=>p.id===m.me)||{}).col||0;
  const okS=n>=minN&&(GM==='f'||(c.cats&&c.cats.length));
  TEND=m.ph==='talk'&&m.tend?m.tend:0;
- const offl=P.filter(p=>!p.on);let off='';
- if(H&&m.ph!=='lobby'&&m.ph!=='result'&&offl.length){const nn=offl.map(p=>esc(p.name)).join(', '),okr=n-offl.length>=minN;off=`<section><p class="mut">Nicht verbunden: ${nn}</p><button ${okr?'':'disabled'} onclick="mx('restart')">Runde ohne ${nn} neu starten</button>${okr?'':'<p class="mut">Dafür sind zu wenige Spieler übrig.</p>'}</section>`}
+ const skp=m.skip||[],isSk=id=>skp.includes(id),offl=P.filter(p=>!p.on&&!isSk(p.id));let off='';
+ const hostP=P.find(p=>p.id===m.host);
+ if(!H&&hostP&&!hostP.on)off+=`<section><p class="mut">Der Host ${esc(hostP.name)} ist nicht verbunden.</p><button onclick="mx('takehost')">Host übernehmen</button></section>`;
+ if(m.ph!=='lobby'&&m.ph!=='result'&&offl.length){const nn=offl.map(p=>esc(p.name)).join(', ');
+  if(H){const okr=n-offl.length>=minN,pend=(m.ph==='role'||m.ph==='vote')&&offl.some(p=>(m.wait||[]).includes(p.id));
+   off+=`<section><p class="mut">Nicht verbunden: ${nn}</p>${pend?`<button class="p" onclick="mx('skip')">Ohne ${nn} weiterspielen</button><p class="mut">Sie setzen diese Runde aus und sind in der nächsten wieder dabei.</p>`:''}<button ${okr?'':'disabled'} onclick="mx('restart')">Runde ohne ${nn} neu starten</button>${okr?'':'<p class="mut">Dafür sind zu wenige Spieler übrig.</p>'}</section>`}
+  else off+=`<section><p class="mut">Nicht verbunden: ${nn}. ${esc(hostP?hostP.name:'Der Host')} entscheidet, wie es weitergeht.</p></section>`}
  const fresh=m.ph!==lastPh;if(fresh&&m.ph==='vote')SEL=[];if(m.ph==='role'&&(fresh||m.round!==lastRound)){REVL=false;REVSEEN=false}lastPh=m.ph;lastRound=m.round;
  let h='';
  if(m.ph==='lobby'){
@@ -619,9 +683,9 @@ function mp(keep){
   </div><div class="wr">${GM==='f'?fSec():catSec(c,true)}
   <section><b>Timer für die Diskussion</b><div class="row seg">${[0,1,2,3,5].map(v=>`<button class="${(c.timer||0)===v?'on':''}" onclick="mx('cfg',{k:'timer',v:${v}})">${v||'Aus'}</button>`).join('')}</div><p class="mut">Minuten</p></section></div>`
   :`<section><p>${c.type==='turnier'?`Turnier mit ${c.rounds} Runden`:'Blitzrunde'}, ${b?`${c.k} Hochstapler`:`Geheim mit höchstens ${c.max} Hochstaplern`}.</p><p class="mut">${c.timer?`Timer: ${c.timer} Min. `:''}${nm(m.host)} startet das Spiel.</p></section>`+(GM==='f'?'':c.cats?catSec(c,false):''))
-  +`<button onclick="rules('mpBack')">Regeln</button><p class="c mut" style="margin-top:18px;font-size:14px">Version ${VERSION} · Server ${m.wv||'veraltet'}</p>`;
+  +(navigator.wakeLock?'':'<p class="mut c" style="font-size:14px">Tipp: Stelle die automatische Sperre deines Handys auf „Nie“, sonst kann die Verbindung abbrechen.</p>')+`<button onclick="rules('mpBack')">Regeln</button><p class="c mut" style="margin-top:18px;font-size:14px">Version ${VERSION} · Server ${m.wv||'veraltet'}</p>`;
  }else if(m.ph==='role'){const r=m.role,k=m.k;
-  h=r.seen?`${HD('Einen Moment','Die anderen sehen noch ihre Karte')}<p class="c mut">${r.n} von ${n} haben ihre Rolle gesehen.</p>`
+  h=r.seen?`${HD('Einen Moment','Die anderen sehen noch ihre Karte')}<p class="c mut">${r.n} von ${m.na||n} haben ihre Rolle gesehen.</p>${m.wait&&m.wait.length?`<p class="c mut" style="font-size:14px">Noch offen: ${m.wait.map(id=>nm(id)+((P.find(p=>p.id===id)||{}).on?'':' (nicht verbunden)')).join(', ')}</p>`:''}`
   :(r.imp?FLIP(`${ICO(1,myc)}<p class="mut">Du bist</p><div class="big">der Hochstapler</div><p>Bluffe dich durch.</p><p class="mut">${b?`Es gibt ${k} Hochstapler.`:'Wie viele Hochstapler es gibt, weißt du nicht.'}</p>${r.cat?catLine(r.cat):''}${HIDE}`,GM==='f'?'cb'+myc:'h',REVL,'mpFlip()','fl')
    :FLIP(`${ICO(0,myc)}<p class="mut">Dein Wort</p>${BW(r.word)}<p class="mut">${b?`Unter euch ${k==1?'ist 1 Hochstapler':'sind '+k+' Hochstapler'}.`:`Unter euch sind höchstens ${c.max} Hochstapler.`}</p>${r.cat?catLine(r.cat):''}${HIDE}`,GM==='f'?'cb'+((P.find(p=>p.id===m.me)||{}).col||0):'',REVL,'mpFlip()','fl'))
    +`<p class="mut c" style="font-size:14px">Achte darauf, dass niemand mitliest.</p><button class="p" id="vb" ${REVSEEN?'':'disabled'} onclick="mx('seen')">Verstanden</button>`;
@@ -630,13 +694,13 @@ function mp(keep){
   <section><b>Reihenfolge</b><ol class="ord">${m.order.map((i,j)=>`<li>${nmc(i)}${j?'':' <i>beginnt</i>'}</li>`).join('')}</ol></section>${c.cats?catDet(c.cats):''}${GM==='f'?'<p>Zwei Durchgänge: Zuerst zeichnet jeder eine Linie, danach in derselben Reihenfolge eine zweite.</p>':''}<p>Danach wird frei diskutiert.</p>`
   +(H?`<button class="p" onclick="mx('next')">Zur Abstimmung</button>`:`<p class="c mut">${nm(m.host)} startet die Abstimmung.</p>`);
  }else if(m.ph==='vote'){const ok=b?SEL.length===m.k:SEL.length>=1;
-  h=HD('Abstimmung','Wer ist der Hochstapler?')+(m.my?`<p class="mut">Dein Tipp ist abgegeben: ${m.my.map(nm).join(', ')}.</p><p class="c">${m.voted} von ${n} haben getippt.</p>`
+  h=HD('Abstimmung','Wer ist der Hochstapler?')+(isSk(m.me)?`<p>Du warst zu Beginn der Runde nicht verbunden und setzt diese Runde aus. In der nächsten Runde bist du wieder dabei.</p><p class="c mut">${m.voted} von ${m.na} haben getippt.</p>`:m.my?`<p class="mut">Dein Tipp ist abgegeben: ${m.my.map(nm).join(', ')}.</p><p class="c">${m.voted} von ${m.na||n} haben getippt.</p>${m.wait&&m.wait.length?`<p class="c mut" style="font-size:14px">Noch offen: ${m.wait.map(id=>nm(id)+((P.find(p=>p.id===id)||{}).on?'':' (nicht verbunden)')).join(', ')}</p>`:''}`
    :`<p class="mut s">${b?`Es gibt ${m.k} Hochstapler. Wähle genau ${m.k}.`:'Wähle beliebig viele Verdächtige. Wer mehr tippt, als es Hochstapler gibt, verliert Punkte.'}</p>`
-   +P.map(p=>p.id===m.me?'':`<button class="${SEL.includes(p.id)?'on':''}" onclick="tg2('${p.id}')">${SEL.includes(p.id)?'✓ ':''}${pnpc(p)}</button>`).join('')
+   +P.map(p=>p.id===m.me||isSk(p.id)?'':`<button class="${SEL.includes(p.id)?'on':''}" onclick="tg2('${p.id}')">${SEL.includes(p.id)?'✓ ':''}${pnpc(p)}</button>`).join('')
    +`<button class="p" style="margin-top:14px" ${ok?'':'disabled'} onclick="mx('vote',{ids:SEL})">Tipp abgeben (${SEL.length}${b?' von '+m.k:''})</button>`);
  }else if(m.ph==='reveal'){const r=m.rev,S=[...P].sort((a,z)=>r.cnt[z.id]-r.cnt[a.id]);
   h=`${HD('Auflösung','Die Masken fallen')}<p class="mut s">Enttarnt ist, wer von mindestens ${r.th} der ${r.nv} Mitspieler getippt wurde. Tipps der Hochstapler zählen nicht.</p>
-  <section><table>${S.map(p=>`<tr><td>${pnp(p)} ${r.imp.includes(p.id)?'<span class="tag">Hochstapler</span>':''}</td><td class="n">${r.cnt[p.id]} Stimme${r.cnt[p.id]===1?'':'n'}</td></tr>`).join('')}</table></section>
+  <section><table>${S.map(p=>`<tr><td>${pnp(p)} ${r.imp.includes(p.id)?'<span class="tag">Hochstapler</span>':''}${isSk(p.id)?' <span class="tag">ausgesetzt</span>':''}</td><td class="n">${r.cnt[p.id]} Stimme${r.cnt[p.id]===1?'':'n'}</td></tr>`).join('')}</table></section>
   ${r.imp.map(i=>`<p>${r.ent[i]?'🔍':'😎'} <b>${nm(i)}</b> ${r.ent[i]?'wurde enttarnt.':'blieb unentdeckt.'}</p>`).join('')}
   <details><summary>Wer hat wen getippt?</summary>${P.map(p=>`<p>${pnp(p)} tippt auf ${(r.votes[p.id]||[]).map(nm).join(', ')}</p>`).join('')}</details>`
   +(H?`<button class="p" onclick="mx('next')">Weiter zum Wort raten</button>`:`<p class="c mut">Das Spiel geht weiter.</p>`);
@@ -652,6 +716,7 @@ function mp(keep){
  }
  show('<div class="bar"><button class="x" aria-label="Raum verlassen" onclick="leave()">✕</button><button class="x" aria-label="Regeln" onclick="rules(\'mpBack\')">?</button></div>'+h+off,keep||!fresh);tick();
 }
+if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)&&!TEST)navigator.serviceWorker.register('sw.js').catch(()=>{});
 boot();
 </script>
 </body>

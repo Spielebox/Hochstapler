@@ -1,5 +1,7 @@
 // Hochstapler und Kunstfälscher: Cloudflare Worker + Durable Object (Klasse Room, Binding ROOMS, Secret PASSWORT)
-const WV = '6.12.1';
+const WV = '6.14.0';
+const PROTO = 2; // Protokollversion: Client und Server müssen zusammenpassen
+const PING = 15000, STALE = 60000, HOSTOFF = 40000, TAKEOFF = 15000, TTL = 24 * 3600e3;
 const H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'content-type': 'application/json' };
 const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: H });
 const CATS=[
@@ -93,11 +95,47 @@ export default {
 };
 
 export class Room {
-  constructor(st, env) { this.st = st; this.env = env; this.S = null; this.ws = new Map(); this.q = Promise.resolve(); }
+  constructor(st, env) { this.st = st; this.env = env; this.S = null; this.ws = new Map(); this.q = Promise.resolve(); this.seen = new Map(); this.offAt = new Map(); this.lastSock = 0; }
   async load() { if (!this.S) { this.S = (await this.st.storage.get('S')) || null; if (this.S) { const c = this.S.cfg; if (!c.cats) c.cats = CATS.map(x => x.id); if (!Array.isArray(c.lv)) c.lv = LV.includes(c.lv) ? [c.lv] : [...LV]; if (!c.hint) c.hint = 'cat'; if (!c.game) c.game = 'h'; this.fixCols(); } } }
   fixCols() { const used = new Set(); this.S.players.forEach(p => { if (Number.isInteger(p.col) && p.col >= 0 && !used.has(p.col)) used.add(p.col); else p.col = -1; }); this.S.players.forEach(p => { if (p.col < 0) { let i = 0; while (used.has(i)) i++; p.col = i; used.add(i); } }); }
   freeCol() { const used = new Set(this.S.players.map(p => p.col)); let i = 0; while (used.has(i)) i++; return i; }
-  async save() { await this.st.storage.put('S', this.S); }
+  async save() { this.S.at = Date.now(); await this.st.storage.put('S', this.S); }
+  async sched() { try { if (!(await this.st.storage.getAlarm())) await this.st.storage.setAlarm(Date.now() + PING); } catch (e) {} }
+  note(pid, e) { const sk = this.ws.get(pid); if (sk) { try { sk.send(JSON.stringify({ t: 'note', e })); } catch (x) {} } }
+  // Verbindungen ohne Lebenszeichen schließen und den Host wechseln, wenn er länger weg ist
+  tick() {
+    const now = Date.now(), S = this.S; let ch = false;
+    for (const [id, sk] of [...this.ws]) if (now - (this.seen.get(id) || 0) > STALE) { this.ws.delete(id); this.offAt.set(id, now); try { sk.close(); } catch (e) {} ch = true; }
+    if (this.ws.size) this.lastSock = now;
+    if (S && S.host && !this.ws.has(S.host)) {
+      if (!this.offAt.has(S.host)) this.offAt.set(S.host, now);
+      if (now - this.offAt.get(S.host) >= HOSTOFF) { const nh = S.players.find(p => this.ws.has(p.id)); if (nh) { S.host = nh.id; ch = true; } }
+    }
+    return ch;
+  }
+  // Raum nach 24 Stunden ohne Spieler löschen
+  async alarm() {
+    await this.load();
+    if (!this.S) return;
+    if (this.tick()) { await this.save(); this.push(); }
+    if (this.ws.size) { await this.st.storage.setAlarm(Date.now() + PING); return; }
+    const due = Math.max(this.S.at || 0, this.lastSock || 0) + TTL;
+    if (Date.now() >= due) { await this.st.storage.deleteAll(); this.S = null; this.seen.clear(); this.offAt.clear(); }
+    else await this.st.storage.setAlarm(due);
+  }
+  active() { const sk = (this.S.G && this.S.G.skip) || []; return this.S.players.filter(p => !sk.includes(p.id)); }
+  advance() {
+    const S = this.S, G = S.G; if (!G) return;
+    const A = this.active();
+    if (S.ph === 'role' && A.every(p => G.seen.includes(p.id))) { S.ph = 'talk'; G.t0 = Date.now(); }
+    else if (S.ph === 'vote' && A.every(p => G.votes[p.id])) this.reveal();
+  }
+  async restartWithout(pid) {
+    const S = this.S, c = S.cfg, keep = S.players.filter(p => p.id === S.host || this.ws.has(p.id));
+    if (keep.length < (c.mode === 'geheim' ? 5 : 4)) return this.note(pid, 'Dafür sind zu wenige Spieler übrig.');
+    if (keep.length === S.players.length) return;
+    S.players = keep; this.clamp(); S.round--; await this.newRound();
+  }
 
   async fetch(req) {
     const u = new URL(req.url);
@@ -119,6 +157,7 @@ export class Room {
       if (this.S) return new Response('x', { status: 409 });
       this.S = { code: u.searchParams.get('code'), players: [], host: null, ph: 'lobby', cfg: { type: 'blitz', rounds: 5, mode: 'bekannt', k: 1, max: 2, timer: 0, cats: CATS.map(x => x.id), lv: [...LV], hint: 'cat', game: u.searchParams.get('game') === 'f' ? 'f' : 'h' }, round: 0, G: null };
       await this.save();
+      await this.sched();
       return new Response('ok');
     }
     if (!this.S) return new Response('Raum nicht gefunden', { status: 404 });
@@ -128,12 +167,15 @@ export class Room {
     const err = e => s.send(JSON.stringify({ t: 'err', e }));
     const onMsg = async data => {
       let m; try { m = JSON.parse(data); } catch { return; }
+      if (m.t === 'ping') { if (pid) this.seen.set(pid, Date.now()); try { s.send(JSON.stringify({ t: 'pong', n: m.n, j: !!pid })); } catch (e) {} return; }
       await this.load();
       const S = this.S;
       if (m.t === 'join') {
+        if ((m.proto | 0) < PROTO) return err('Es gibt eine neue Version. Bitte schließe die Seite und öffne sie neu.');
+        const name = String(m.name || '').trim().slice(0, 14);
         let p = m.pid && S.players.find(x => x.id === m.pid);
+        if (!p && name) p = S.players.find(x => x.name === name && !this.ws.has(x.id));
         if (!p) {
-          const name = String(m.name || '').trim().slice(0, 14);
           if (S.ph !== 'lobby') return err('Das Spiel läuft schon.');
           if (!name || S.players.some(x => x.name === name)) return err('Dieser Name ist ungültig oder schon vergeben.');
           if (S.players.length >= (S.cfg.game === 'f' ? 12 : 20)) return err('Der Raum ist voll.');
@@ -143,14 +185,24 @@ export class Room {
           this.clamp();
         }
         pid = p.id;
-        this.ws.set(pid, s);
-        s.send(JSON.stringify({ t: 'me', pid }));
-      } else if (pid) await this.act(pid, m);
+        const old = this.ws.get(pid); this.ws.set(pid, s); if (old && old !== s) { try { old.close(); } catch (e) {} }
+        this.seen.set(pid, Date.now()); this.offAt.delete(pid); this.lastSock = Date.now();
+        if (S.G && S.G.skip && S.ph === 'role') S.G.skip = S.G.skip.filter(x => x !== pid);
+        s.send(JSON.stringify({ t: 'me', pid, proto: PROTO }));
+      } else if (pid) { this.seen.set(pid, Date.now()); await this.act(pid, m); }
       await this.save();
+      await this.sched();
       this.push();
     };
-    s.addEventListener('message', ev => { this.q = this.q.then(() => onMsg(ev.data)).catch(() => {}); });
-    s.addEventListener('close', () => { if (pid && this.ws.get(pid) === s) this.ws.delete(pid); this.push(); });
+    s.addEventListener('message', ev => {
+      this.q = this.q.then(() => onMsg(ev.data)).catch(async e => {
+        console.error('Room', e && e.stack || e);
+        this.S = null; try { await this.load(); } catch (x) {}
+        try { s.send(JSON.stringify({ t: 'note', e: 'Das hat nicht geklappt. Bitte noch einmal versuchen.' })); } catch (x) {}
+        this.push();
+      });
+    });
+    s.addEventListener('close', () => { if (pid && this.ws.get(pid) === s) { this.ws.delete(pid); this.offAt.set(pid, Date.now()); } this.push(); });
     return new Response(null, { status: 101, webSocket: c });
   }
 
@@ -166,15 +218,16 @@ export class Room {
     const S = this.S, c = S.cfg, P = S.players.map(p => p.id);
     const k = c.mode === 'geheim' ? 1 + (Math.random() * c.max | 0) : c.k;
     const fk = c.game === 'f';
-    const r = await this.env.ROOMS.get(this.env.ROOMS.idFromName(fk ? 'WORDS_F' : 'WORDS')).fetch('https://do/draw', { method: 'POST', body: JSON.stringify({ pool: fk ? FW : poolOf(c) }) });
-    const word = (await r.json()).w;
+    const pool = fk ? FW : poolOf(c); let word;
+    try { const r = await this.env.ROOMS.get(this.env.ROOMS.idFromName(fk ? 'WORDS_F' : 'WORDS')).fetch('https://do/draw', { method: 'POST', body: JSON.stringify({ pool }) }); word = (await r.json()).w; } catch (e) { word = null; }
+    if (!word) word = pool[Math.random() * pool.length | 0];
     S.round++; S.ph = 'role';
     S.G = { k, imp: sh(P).slice(0, k), word, cat: fk ? null : catOf(word).id, votes: {}, guess: {}, seen: [], start: P[Math.random() * P.length | 0], gi: 0 };
   }
 
   reveal() {
-    const S = this.S, G = S.G, I = G.imp, V = S.players.map(p => p.id).filter(x => !I.includes(x));
-    G.th = Math.ceil(V.length / 2);
+    const S = this.S, G = S.G, I = G.imp, V = this.active().map(p => p.id).filter(x => !I.includes(x));
+    G.th = Math.ceil(V.length / 2); G.nv = V.length;
     G.cnt = {}; S.players.forEach(p => G.cnt[p.id] = V.filter(v => G.votes[v].includes(p.id)).length);
     G.ent = {}; I.forEach(h => G.ent[h] = G.cnt[h] >= G.th);
     S.ph = 'reveal';
@@ -182,7 +235,7 @@ export class Room {
 
   finish() {
     const S = this.S, G = S.G, I = G.imp, c = S.cfg, geh = c.mode === 'geheim';
-    const ids = S.players.map(p => p.id), V = ids.filter(x => !I.includes(x)), won = {}, d = {};
+    const ids = S.players.map(p => p.id), sk = G.skip || [], V = ids.filter(x => !I.includes(x) && !sk.includes(x)), won = {}, d = {};
     I.forEach(h => won[h] = !G.ent[h] || G.guess[h]);
     G.allLost = I.every(h => !won[h]);
     G.W = G.allLost ? V : I.filter(h => won[h]);
@@ -210,6 +263,12 @@ export class Room {
 
   async act(pid, m) {
     const S = this.S, G = S.G, H0 = pid === S.host, c = S.cfg, ph = S.ph;
+    if (m.t === 'takehost') {
+      if (pid !== S.host && !this.ws.has(S.host) && Date.now() - (this.offAt.get(S.host) || Date.now()) >= TAKEOFF) S.host = pid;
+      else if (pid !== S.host) this.note(pid, 'Der Host ist noch verbunden oder erst kurz weg. Warte einen Moment.');
+      return;
+    }
+    if ((m.ph && m.ph !== ph) || (m.rd && m.rd !== S.round) || (G && m.gi !== undefined && m.gi !== G.gi)) return; // veraltete Aktion
     if (ph === 'lobby' && m.t === 'color') {
       const me = S.players.find(p => p.id === pid), ci = m.c;
       if (me && Number.isInteger(ci) && ci >= 0 && ci < 12) { const o = S.players.find(p => p.id !== pid && p.col === ci); if (o) o.col = me.col; me.col = ci; }
@@ -257,23 +316,29 @@ export class Room {
       return;
     }
     if (m.t === 'end' && H0) { S.ph = 'lobby'; S.G = null; return; }
-    if (m.t === 'restart' && H0 && ph !== 'result') {
-      const keep = S.players.filter(p => p.id === S.host || this.ws.has(p.id));
-      if (keep.length < (c.mode === 'geheim' ? 5 : 4) || keep.length === S.players.length) return;
-      S.players = keep; this.clamp(); S.round--; await this.newRound(); return;
+    if (m.t === 'restart' && H0 && ph !== 'result') { await this.restartWithout(pid); return; }
+    if (m.t === 'skip' && H0 && G && (ph === 'role' || ph === 'vote')) {
+      const sk = G.skip || [], done = p => ph === 'role' ? G.seen.includes(p.id) : !!G.votes[p.id];
+      const off = S.players.filter(p => !this.ws.has(p.id) && !sk.includes(p.id) && !done(p));
+      if (!off.length) return;
+      if (off.some(p => G.imp.includes(p.id))) { await this.restartWithout(pid); return; }
+      if (this.active().length - off.length < Math.max(3, G.k + 2)) return this.note(pid, 'Dafür sind zu wenige Spieler übrig.');
+      G.skip = [...sk, ...off.map(p => p.id)]; this.advance(); return;
     }
+    const skipped = !!(G && G.skip && G.skip.includes(pid));
     if (m.t === 'seen' && ph === 'role') {
+      if (skipped) return;
       if (!G.seen.includes(pid)) G.seen.push(pid);
-      if (G.seen.length >= S.players.length) { S.ph = 'talk'; G.t0 = Date.now(); }
+      this.advance();
     } else if (m.t === 'next' && H0) {
       if (ph === 'talk') S.ph = 'vote';
       else if (ph === 'reveal') { S.ph = 'guess'; G.gi = 0; }
       else if (ph === 'result') { if (c.type === 'turnier' && S.round >= c.rounds) { S.ph = 'lobby'; S.G = null; } else await this.newRound(); }
-    } else if (m.t === 'vote' && ph === 'vote' && !G.votes[pid]) {
+    } else if (m.t === 'vote' && ph === 'vote' && !G.votes[pid] && !skipped) {
       const ids = [...new Set(m.ids || [])].filter(x => x !== pid && S.players.some(p => p.id === x));
       if (c.mode === 'geheim' ? ids.length >= 1 : ids.length === G.k) {
         G.votes[pid] = ids;
-        if (Object.keys(G.votes).length >= S.players.length) this.reveal();
+        this.advance();
       }
     } else if (m.t === 'ans' && ph === 'guess' && pid === this.judge()) {
       G.guess[G.imp[G.gi]] = !!m.v; G.gi++;
@@ -283,16 +348,18 @@ export class Room {
 
   view(me) {
     const S = this.S, G = S.G;
-    const v = { t: 's', wv: WV, now: Date.now(), me, code: S.code, host: S.host, ph: S.ph, cfg: S.cfg, round: S.round, players: S.players.map(p => ({ id: p.id, name: p.name, sc: p.sc, col: p.col, on: this.ws.has(p.id) })) };
+    const v = { t: 's', wv: WV, proto: PROTO, now: Date.now(), me, code: S.code, host: S.host, ph: S.ph, cfg: S.cfg, round: S.round, players: S.players.map(p => ({ id: p.id, name: p.name, sc: p.sc, col: p.col, on: this.ws.has(p.id) })) };
     if (!G) return v;
+    const A = this.active(); v.skip = G.skip || []; v.na = A.length;
     const late = ['reveal', 'guess', 'result'].includes(S.ph);
     v.k = (S.cfg.mode === 'bekannt' || late) ? G.k : null;
-    if (S.ph === 'role') v.role = { imp: G.imp.includes(me), word: G.imp.includes(me) ? null : G.word, cat: (G.imp.includes(me) && S.cfg.hint !== 'cat') ? null : G.cat, seen: G.seen.includes(me), n: G.seen.length };
+    if (S.ph === 'role') v.role = { imp: G.imp.includes(me), word: G.imp.includes(me) ? null : G.word, cat: (G.imp.includes(me) && S.cfg.hint !== 'cat') ? null : G.cat, seen: G.seen.includes(me), n: G.seen.filter(x => A.some(p => p.id === x)).length };
+    if (S.ph === 'role') v.wait = A.filter(p => !G.seen.includes(p.id)).map(p => p.id);
     if (S.ph === 'talk' && S.cfg.timer) v.tend = G.t0 + S.cfg.timer * 60000;
     if (S.ph === 'talk') { const L = S.players, s = L.findIndex(p => p.id === G.start); v.order = L.map((_, j) => L[(s + j) % L.length].id); }
-    if (S.ph === 'vote') { v.voted = Object.keys(G.votes).length; v.my = G.votes[me] || null; }
-    if (late) v.rev = { cnt: G.cnt, imp: G.imp, ent: G.ent, th: G.th, nv: S.players.length - G.imp.length, votes: G.votes };
-    if (S.ph === 'guess') { v.guesser = G.imp[G.gi]; v.judge = this.judge(); }
+    if (S.ph === 'vote') { v.voted = A.filter(p => G.votes[p.id]).length; v.my = G.votes[me] || null; v.wait = A.filter(p => !G.votes[p.id]).map(p => p.id); }
+    if (late) v.rev = { cnt: G.cnt, imp: G.imp, ent: G.ent, th: G.th, nv: G.nv !== undefined ? G.nv : S.players.length - G.imp.length, votes: G.votes };
+    if (S.ph === 'guess') { v.guesser = G.imp[G.gi]; v.judge = this.judge(); v.gi = G.gi; }
     if (S.ph === 'result') v.res = { word: G.word, cat: G.cat, W: G.W, allLost: G.allLost, d: G.d, last: S.cfg.type === 'turnier' && S.round >= S.cfg.rounds };
     return v;
   }
